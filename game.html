@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Territory Wars | Open Source RTS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #0f172a; touch-action: none; }
+        canvas { display: block; }
+        .ui-overlay { pointer-events: none; }
+        .ui-interactive { pointer-events: auto; }
+        
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 2px; }
+
+        .btn-pulse {
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(234, 179, 8, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0); }
+        }
+
+        .emergency-flash {
+            animation: flash red 0.5s infinite alternate;
+        }
+        @keyframes flash {
+            from { opacity: 1; }
+            to { opacity: 0.4; }
+        }
+
+        #settings-panel {
+            transition: transform 0.3s ease-in-out;
+            transform: translateX(-110%);
+        }
+        #settings-panel.open {
+            transform: translateX(0);
+        }
+    </style>
+</head>
+<body class="text-white font-sans select-none">
+
+    <div class="absolute inset-0 ui-overlay flex flex-col justify-between p-4 z-10">
+        
+        <!-- Header -->
+        <div class="flex justify-between items-start">
+            <div class="bg-gray-800 bg-opacity-95 rounded-lg p-4 border border-gray-700 shadow-2xl w-72">
+                <h1 class="text-xl font-bold mb-2 text-gray-100 flex justify-between">
+                    Territory Wars
+                    <span id="timer" class="font-mono text-blue-400">10:00</span>
+                </h1>
+                
+                <div class="bg-gray-900 rounded p-2 mb-3 border border-gray-700">
+                    <div class="flex justify-between items-center mb-1">
+                        <span class="text-xs text-gray-400 uppercase tracking-wider">Reserves</span>
+                        <span id="reserve-count" class="text-xl font-bold text-yellow-500">0</span>
+                    </div>
+                    <div class="grid grid-cols-2 gap-2 mt-2">
+                        <button id="call-reserve-tile" class="ui-interactive bg-yellow-600 hover:bg-yellow-500 text-white text-[10px] font-bold py-1.5 px-1 rounded transition disabled:opacity-30">
+                            BOOST TILE
+                        </button>
+                        <button id="call-reserve-spread" class="ui-interactive bg-yellow-700 hover:bg-yellow-600 text-white text-[10px] font-bold py-1.5 px-1 rounded transition disabled:opacity-30">
+                            MASS DEPLOY
+                        </button>
+                    </div>
+                </div>
+
+                <div id="leaderboard" class="space-y-1 text-sm"></div>
+            </div>
+
+            <div class="flex space-x-2">
+                 <button id="restart-btn" class="ui-interactive bg-blue-600 hover:bg-blue-500 text-white font-bold py-2 px-4 rounded shadow-lg transition transform hover:scale-105 hidden">
+                    New Game
+                </button>
+                <button id="settings-toggle" class="ui-interactive bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded shadow-lg transition">
+                    ⚙ Settings
+                </button>
+            </div>
+        </div>
+
+        <!-- Center Messages -->
+        <div id="game-message" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-center pointer-events-none opacity-0 transition-opacity duration-500">
+            <h2 id="msg-title" class="text-7xl font-black text-white drop-shadow-2xl">VICTORY</h2>
+            <p id="msg-sub" class="text-xl text-gray-200 mt-2 bg-black bg-opacity-60 px-6 py-2 rounded-full"></p>
+        </div>
+
+        <!-- Footer -->
+        <div class="flex flex-col items-center space-y-3 mb-4">
+            <div class="flex items-center space-x-4 bg-gray-800 bg-opacity-95 px-8 py-3 rounded-full border border-gray-600 shadow-2xl ui-interactive">
+                <span class="text-sm font-bold text-blue-400 uppercase tracking-tighter">Auto-Combat</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                    <input type="checkbox" id="auto-attack-toggle" class="sr-only peer">
+                    <div class="w-14 h-7 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
+                </label>
+            </div>
+        </div>
+    </div>
+
+    <!-- Settings Sidebar -->
+    <div id="settings-panel" class="absolute left-0 top-0 h-full w-80 bg-gray-900 border-r border-gray-700 shadow-2xl p-6 z-20 ui-interactive">
+        <div class="flex justify-between items-center mb-6">
+            <h2 class="text-2xl font-bold">Game Settings</h2>
+            <button id="close-settings" class="text-gray-400 hover:text-white">✕</button>
+        </div>
+
+        <div class="space-y-6">
+            <div>
+                <label class="block text-xs text-gray-400 uppercase mb-2">Game Speed</label>
+                <select id="speed-select" class="w-full bg-gray-800 border border-gray-600 rounded p-2 text-sm">
+                    <option value="1">1x Normal</option>
+                    <option value="2">2x Fast</option>
+                    <option value="4">4x Hyper</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="block text-xs text-gray-400 uppercase mb-2">Human Troop Cap (<span id="hcap-val">140</span>)</label>
+                <input type="range" id="human-cap" min="80" max="300" step="10" value="140" class="w-full accent-blue-500">
+            </div>
+
+            <div>
+                <label class="block text-xs text-gray-400 uppercase mb-2">Bot Troop Cap (<span id="bcap-val">120</span>)</label>
+                <input type="range" id="bot-cap" min="80" max="300" step="10" value="120" class="w-full accent-red-500">
+            </div>
+
+            <div class="flex items-center justify-between">
+                <span class="text-sm">AI Emergency Funds</span>
+                <input type="checkbox" id="bot-emergency-toggle" checked class="w-5 h-5 accent-yellow-500">
+            </div>
+
+            <div class="pt-6 border-t border-gray-700">
+                <button id="apply-restart" class="w-full bg-blue-600 hover:bg-blue-500 font-bold py-3 rounded transition">
+                    Apply & Restart
+                </button>
+            </div>
+        </div>
+        
+        <div class="absolute bottom-4 left-0 w-full text-center text-[10px] text-gray-500 px-6">
+            Territory Wars Open Source Project
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+const CONFIG = {
+    gridSize: 16,
+    tickRate: 60,
+    gameDuration: 600,
+    productionRate: 60,
+    troopSpeed: 0.08,
+    aiInterval: 60,
+    humanAutoInterval: 40,
+    reserveRate: 7,
+    reserveThreshold: 500,
+    botEmergencyRate: 4,
+    emergencyTrigger: 10
+};
+
+// Mutable state updated by Settings
+let currentSettings = {
+    humanMax: 140,
+    botMax: 120,
+    emergencyEnabled: true,
+    timeScale: 1
+};
+
+const COLORS = {
+    neutral: '#2D3748',
+    p1: '#3B82F6',
+    p2: '#EF4444',
+    p3: '#10B981',
+    p4: '#F59E0B',
+    text: '#FFFFFF',
+    highlight: 'rgba(255, 255, 255, 0.4)'
+};
+
+const PLAYERS = [
+    { id: 0, name: 'Neutral', color: COLORS.neutral, isHuman: false },
+    { id: 1, name: 'You (Blue)', color: COLORS.p1, isHuman: true, max: 140, reserves: 0, isEmergency: false },
+    { id: 2, name: 'Red Bot', color: COLORS.p2, isHuman: false, max: 120, reserves: 0, isEmergency: false },
+    { id: 3, name: 'Green Bot', color: COLORS.p3, isHuman: false, max: 120, reserves: 0, isEmergency: false },
+    { id: 4, name: 'Yellow Bot', color: COLORS.p4, isHuman: false, max: 120, reserves: 0, isEmergency: false }
+];
+
+let canvas, ctx, width, height, tileSize;
+let tiles = [], projectiles = [], particles = [];
+let timeLeft = CONFIG.gameDuration, gameActive = false, frameCount = 0;
+let autoAttackActive = false, selectedTile = null;
+let isDragging = false, dragSource = null, dragCurrent = null;
+
+window.onload = () => {
+    canvas = document.getElementById('gameCanvas');
+    ctx = canvas.getContext('2d');
+    resize();
+    window.addEventListener('resize', resize);
+    
+    // UI Event Listeners
+    canvas.addEventListener('mousedown', handleInputStart);
+    canvas.addEventListener('mousemove', handleInputMove);
+    window.addEventListener('mouseup', handleInputEnd);
+    canvas.addEventListener('touchstart', (e) => { e.preventDefault(); handleInputStart(e.touches[0]); }, {passive: false});
+    canvas.addEventListener('touchmove', (e) => { e.preventDefault(); handleInputMove(e.touches[0]); }, {passive: false});
+    window.addEventListener('touchend', handleInputEnd);
+
+    document.getElementById('restart-btn').addEventListener('click', initGame);
+    document.getElementById('auto-attack-toggle').addEventListener('change', (e) => autoAttackActive = e.target.checked);
+    document.getElementById('call-reserve-tile').addEventListener('click', deployReservesOnTile);
+    document.getElementById('call-reserve-spread').addEventListener('click', deployReservesSpread);
+    
+    // Settings Logic
+    const panel = document.getElementById('settings-panel');
+    document.getElementById('settings-toggle').addEventListener('click', () => panel.classList.add('open'));
+    document.getElementById('close-settings').addEventListener('click', () => panel.classList.remove('open'));
+    document.getElementById('human-cap').addEventListener('input', (e) => document.getElementById('hcap-val').innerText = e.target.value);
+    document.getElementById('bot-cap').addEventListener('input', (e) => document.getElementById('bcap-val').innerText = e.target.value);
+    document.getElementById('apply-restart').addEventListener('click', () => {
+        currentSettings.humanMax = parseInt(document.getElementById('human-cap').value);
+        currentSettings.botMax = parseInt(document.getElementById('bot-cap').value);
+        currentSettings.emergencyEnabled = document.getElementById('bot-emergency-toggle').checked;
+        currentSettings.timeScale = parseInt(document.getElementById('speed-select').value);
+        panel.classList.remove('open');
+        initGame();
+    });
+
+    initGame();
+    loop();
+};
+
+function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    width = canvas.width; height = canvas.height;
+    tileSize = Math.floor(Math.min(width - 40, height - 40) / CONFIG.gridSize);
+}
+
+class Tile {
+    constructor(x, y) {
+        this.x = x; this.y = y;
+        this.owner = 0;
+        this.troops = Math.floor(Math.random() * 8) + 4;
+    }
+    get maxCap() { return PLAYERS[this.owner]?.max || 100; }
+    draw() {
+        const ox = (width - CONFIG.gridSize * tileSize) / 2;
+        const oy = (height - CONFIG.gridSize * tileSize) / 2;
+        const px = this.x * tileSize + ox;
+        const py = this.y * tileSize + oy;
+        ctx.fillStyle = PLAYERS[this.owner].color;
+        ctx.fillRect(px + 1, py + 1, tileSize - 2, tileSize - 2);
+        
+        if (dragSource === this || selectedTile === this) {
+            ctx.fillStyle = COLORS.highlight;
+            ctx.fillRect(px + 1, py + 1, tileSize - 2, tileSize - 2);
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+            ctx.strokeRect(px + 1, py + 1, tileSize - 2, tileSize - 2);
+        }
+        
+        ctx.fillStyle = '#fff';
+        ctx.font = `bold ${tileSize/2.5}px monospace`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(Math.floor(this.troops), px + tileSize/2, py + tileSize/2);
+    }
+}
+
+class Projectile {
+    constructor(from, to, count, owner) {
+        this.from = from; this.to = to; this.count = count; this.owner = owner;
+        this.progress = 0;
+        const ox = (width - CONFIG.gridSize * tileSize) / 2;
+        const oy = (height - CONFIG.gridSize * tileSize) / 2;
+        this.sx = from.x * tileSize + tileSize/2 + ox;
+        this.sy = from.y * tileSize + tileSize/2 + oy;
+        this.ex = to.x * tileSize + tileSize/2 + ox;
+        this.ey = to.y * tileSize + tileSize/2 + oy;
+    }
+    update() {
+        this.progress += CONFIG.troopSpeed * currentSettings.timeScale;
+        if (this.progress >= 1) { this.hit(); return false; }
+        return true;
+    }
+    draw() {
+        const x = this.sx + (this.ex - this.sx) * this.progress;
+        const y = this.sy + (this.ey - this.sy) * this.progress;
+        ctx.beginPath();
+        ctx.fillStyle = PLAYERS[this.owner].color;
+        ctx.arc(x, y, tileSize * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+    }
+    hit() {
+        if (this.to.owner === this.owner) {
+            this.to.troops += this.count;
+        } else {
+            this.to.troops -= this.count;
+            if (this.to.troops < 0) {
+                this.to.owner = this.owner; this.to.troops = Math.abs(this.to.troops);
+                createParticles(this.ex, this.ey, PLAYERS[this.owner].color, 15);
+            } else { createParticles(this.ex, this.ey, '#fff', 3); }
+        }
+    }
+}
+
+class Particle {
+    constructor(x, y, color) {
+        this.x = x; this.y = y; this.color = color;
+        this.vx = (Math.random() - 0.5) * 6; this.vy = (Math.random() - 0.5) * 6;
+        this.life = 1.0;
+    }
+    update() { 
+        this.x += this.vx * currentSettings.timeScale; 
+        this.y += this.vy * currentSettings.timeScale; 
+        this.life -= 0.04 * currentSettings.timeScale; return this.life > 0; 
+    }
+    draw() { ctx.globalAlpha = Math.max(0, this.life); ctx.fillStyle = this.color; ctx.beginPath(); ctx.arc(this.x, this.y, 3, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1.0; }
+}
+
+function initGame() {
+    tiles = []; projectiles = []; particles = []; 
+    timeLeft = CONFIG.gameDuration; gameActive = true; frameCount = 0; selectedTile = null;
+    
+    PLAYERS.forEach(p => { 
+        p.reserves = 0; p.isEmergency = false; 
+        p.max = p.isHuman ? currentSettings.humanMax : currentSettings.botMax;
+    });
+
+    document.getElementById('restart-btn').classList.add('hidden');
+    document.getElementById('game-message').style.opacity = '0';
+    for (let y = 0; y < CONFIG.gridSize; y++) {
+        let row = [];
+        for (let x = 0; x < CONFIG.gridSize; x++) row.push(new Tile(x, y));
+        tiles.push(row);
+    }
+    setupPlayer(1, 1, 1);
+    setupPlayer(CONFIG.gridSize - 2, 1, 2);
+    setupPlayer(1, CONFIG.gridSize - 2, 3);
+    setupPlayer(CONFIG.gridSize - 2, CONFIG.gridSize - 2, 4);
+}
+
+function setupPlayer(x, y, id) {
+    const t = tiles[y][x]; t.owner = id; t.troops = 40;
+    getNeighbors(t).forEach(n => { n.owner = id; n.troops = 20; });
+}
+
+function getNeighbors(t) {
+    const list = [];
+    [[0,1],[0,-1],[1,0],[-1,0]].forEach(d => {
+        const nx = t.x+d[0], ny = t.y+d[1];
+        if (nx>=0 && nx<CONFIG.gridSize && ny>=0 && ny<CONFIG.gridSize) list.push(tiles[ny][nx]);
+    });
+    return list;
+}
+
+function deployReservesOnTile() {
+    if (PLAYERS[1].reserves < CONFIG.reserveThreshold || !selectedTile || selectedTile.owner !== 1) return;
+    PLAYERS[1].reserves -= CONFIG.reserveThreshold; selectedTile.troops += CONFIG.reserveThreshold;
+    const ox = (width - CONFIG.gridSize * tileSize) / 2;
+    const oy = (height - CONFIG.gridSize * tileSize) / 2;
+    createParticles(selectedTile.x * tileSize + tileSize/2 + ox, selectedTile.y * tileSize + tileSize/2 + oy, '#EAB308', 40);
+}
+
+function deployReservesSpread() {
+    if (PLAYERS[1].reserves < CONFIG.reserveThreshold) return;
+    let my = []; tiles.forEach(r => r.forEach(t => { if(t.owner===1) my.push(t); }));
+    if (!my.length) return;
+    PLAYERS[1].reserves -= CONFIG.reserveThreshold;
+    let amt = Math.floor(CONFIG.reserveThreshold / my.length);
+    const ox = (width - CONFIG.gridSize * tileSize) / 2;
+    const oy = (height - CONFIG.gridSize * tileSize) / 2;
+    my.forEach(t => { 
+        t.troops += amt; 
+        if (Math.random() > 0.8) createParticles(t.x * tileSize + tileSize/2 + ox, t.y * tileSize + tileSize/2 + oy, '#EAB308', 5);
+    });
+}
+
+function loop() {
+    requestAnimationFrame(loop);
+    if (!gameActive) return;
+    ctx.clearRect(0, 0, width, height);
+    frameCount += currentSettings.timeScale;
+
+    if (Math.floor(frameCount) % Math.floor(CONFIG.productionRate / currentSettings.timeScale) === 0) {
+        tiles.forEach(r => r.forEach(t => { if(t.owner !== 0 && t.troops < t.maxCap) t.troops += 1; }));
+        PLAYERS.forEach(p => p.reserves += p.id === 1 ? CONFIG.reserveRate : CONFIG.botEmergencyRate);
+
+        document.getElementById('reserve-count').innerText = Math.floor(PLAYERS[1].reserves);
+        const can = PLAYERS[1].reserves >= CONFIG.reserveThreshold;
+        document.getElementById('call-reserve-tile').disabled = !can || !selectedTile || selectedTile.owner !== 1;
+        document.getElementById('call-reserve-spread').disabled = !can;
+        
+        if(can) document.getElementById('reserve-count').classList.add('btn-pulse');
+        else document.getElementById('reserve-count').classList.remove('btn-pulse');
+        
+        if (frameCount % 60 === 0) { timeLeft--; updateTimer(); if (timeLeft <= 0) endGame(); }
+        updateLeaderboard();
+    }
+
+    if (frameCount % Math.floor(CONFIG.aiInterval / currentSettings.timeScale) === 0) runAI();
+    if (frameCount % Math.floor(CONFIG.humanAutoInterval / currentSettings.timeScale) === 0) runHumanAuto();
+
+    projectiles = projectiles.filter(p => p.update());
+    particles = particles.filter(p => p.update());
+
+    const ox = (width - CONFIG.gridSize * tileSize) / 2;
+    const oy = (height - CONFIG.gridSize * tileSize) / 2;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(ox - 4, oy - 4, CONFIG.gridSize*tileSize + 8, CONFIG.gridSize*tileSize + 8);
+    tiles.forEach(r => r.forEach(t => t.draw()));
+    if (isDragging && dragSource && dragCurrent) {
+        ctx.beginPath();
+        ctx.moveTo(dragSource.x*tileSize+tileSize/2+ox, dragSource.y*tileSize+tileSize/2+oy);
+        ctx.lineTo(dragCurrent.x, dragCurrent.y);
+        ctx.strokeStyle = COLORS.p1; ctx.lineWidth = 3; ctx.setLineDash([8, 8]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    projectiles.forEach(p => p.draw());
+    particles.forEach(p => p.draw());
+}
+
+function runAI() {
+    const tileCounts = {1:0, 2:0, 3:0, 4:0};
+    tiles.forEach(r => r.forEach(t => { if(t.owner !== 0) tileCounts[t.owner]++; }));
+
+    [2, 3, 4].forEach(id => {
+        let p = PLAYERS.find(pl => pl.id === id);
+        let my = []; tiles.forEach(r => r.forEach(t => { if(t.owner === id) my.push(t); }));
+        
+        if (currentSettings.emergencyEnabled && tileCounts[id] < CONFIG.emergencyTrigger && p.reserves >= 250 && my.length > 0) {
+            p.isEmergency = true; setTimeout(() => p.isEmergency = false, 2000);
+            let deployment = Math.floor(p.reserves); p.reserves = 0;
+            let amtPerTile = Math.floor(deployment / my.length);
+            my.forEach(t => {
+                t.troops += amtPerTile;
+                const ox = (width - CONFIG.gridSize * tileSize) / 2;
+                const oy = (height - CONFIG.gridSize * tileSize) / 2;
+                createParticles(t.x * tileSize + tileSize/2 + ox, t.y * tileSize + tileSize/2 + oy, p.color, 12);
+            });
+        }
+
+        my.sort(() => Math.random() - 0.5).forEach(s => {
+            if (s.troops < 20) return;
+            const neighbors = getNeighbors(s);
+            let target = null, best = -999;
+            neighbors.forEach(n => {
+                let score = 0;
+                if (n.owner === 0) score = 45 - n.troops;
+                else if (n.owner !== id) {
+                    if (s.troops > n.troops + 2) { score = 40 + (s.troops - n.troops); if (n.owner === 1) score += 10; }
+                    else score = -20; 
+                } else if (s.troops > n.troops + 30) score = 10;
+                if (score > best) { best = score; target = n; }
+            });
+            if (target && best > 0) sendTroops(s, target);
+        });
+    });
+}
+
+function runHumanAuto() {
+    if (!autoAttackActive) return;
+    tiles.forEach(row => row.forEach(s => {
+        if (s.owner === 1 && s.troops > currentSettings.humanMax * 0.6) {
+            const targets = getNeighbors(s).filter(n => n.owner !== 1);
+            if (targets.length) {
+                targets.sort((a, b) => (b.owner !== 0 ? 1 : 0) - (a.owner !== 0 ? 1 : 0) || a.troops - b.troops);
+                sendTroops(s, targets[0]);
+            }
+        }
+    }));
+}
+
+function sendTroops(f, t) {
+    const amt = Math.floor(f.troops * 0.5);
+    if (amt < 1) return;
+    f.troops -= amt; projectiles.push(new Projectile(f, t, amt, f.owner));
+}
+
+function getTileAt(e) {
+    const ox = (width - CONFIG.gridSize * tileSize) / 2;
+    const oy = (height - CONFIG.gridSize * tileSize) / 2;
+    const x = Math.floor((e.clientX - ox) / tileSize), y = Math.floor((e.clientY - oy) / tileSize);
+    return (x>=0 && x<CONFIG.gridSize && y>=0 && y<CONFIG.gridSize) ? tiles[y][x] : null;
+}
+
+function handleInputStart(e) { 
+    const t = getTileAt(e); selectedTile = t;
+    if (t && t.owner === 1) { isDragging = true; dragSource = t; dragCurrent = { x: e.clientX, y: e.clientY }; }
+}
+function handleInputMove(e) { if (isDragging) dragCurrent = { x: e.clientX, y: e.clientY }; }
+function handleInputEnd(e) {
+    if (isDragging && dragSource) {
+        let ux = e.clientX, uy = e.clientY;
+        if (e.changedTouches) { ux = e.changedTouches[0].clientX; uy = e.changedTouches[0].clientY; }
+        const t = getTileAt({clientX: ux, clientY: uy});
+        if (t && t !== dragSource && Math.abs(t.x-dragSource.x)+Math.abs(t.y-dragSource.y)===1) sendTroops(dragSource, t);
+    }
+    isDragging = false; dragSource = null; dragCurrent = null;
+}
+
+function updateTimer() {
+    const m = Math.floor(timeLeft / 60).toString().padStart(2, '0');
+    const s = (timeLeft % 60).toString().padStart(2, '0');
+    document.getElementById('timer').innerText = `${m}:${s}`;
+}
+
+function updateLeaderboard() {
+    const counts = {1:0, 2:0, 3:0, 4:0};
+    tiles.forEach(r => r.forEach(t => { if (t.owner !== 0) counts[t.owner]++; }));
+    const sorted = PLAYERS.slice(1).sort((a, b) => counts[b.id] - counts[a.id]);
+    document.getElementById('leaderboard').innerHTML = sorted.map(p => `
+        <div class="flex justify-between items-center ${p.isEmergency ? 'emergency-flash' : ''}">
+            <div class="flex items-center">
+                <div class="w-2 h-2 rounded-full mr-2" style="background-color: ${p.color}"></div>
+                <span class="${p.id === 1 ? 'text-blue-300 font-bold' : ''}">${p.name}</span>
+            </div>
+            <div class="flex items-center space-x-2">
+                ${p.isEmergency ? '<span class="text-[8px] text-red-500 font-bold">EMERGENCY</span>' : ''}
+                <span class="font-mono text-gray-300">${counts[p.id]}</span>
+            </div>
+        </div>
+    `).join('');
+}
+
+function endGame() {
+    gameActive = false;
+    const counts = {1:0, 2:0, 3:0, 4:0};
+    tiles.forEach(r => r.forEach(t => { if (t.owner !== 0) counts[t.owner]++; }));
+    const winId = Object.keys(counts).reduce((a, b) => counts[a] > counts[b] ? a : b);
+    const win = PLAYERS.find(p => p.id == winId);
+    document.getElementById('msg-title').innerText = win.id === 1 ? "DOMINATION" : "DEFEATED";
+    document.getElementById('msg-title').style.color = win.color;
+    document.getElementById('msg-sub').innerText = win.id === 1 ? "Victory achieved!" : "The bots overran your defenses.";
+    document.getElementById('game-message').style.opacity = '1';
+    document.getElementById('restart-btn').classList.remove('hidden');
+}
+
+function createParticles(x, y, color, count=8) { for(let i=0; i<count; i++) particles.push(new Particle(x, y, color)); }
+</script>
+</body>
+</html>
