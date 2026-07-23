@@ -90,9 +90,9 @@
         <!-- Footer -->
         <div class="flex flex-col items-center space-y-3 mb-4">
             <div class="flex items-center space-x-4 bg-gray-800 bg-opacity-95 px-8 py-3 rounded-full border border-gray-600 shadow-2xl ui-interactive">
-                <span class="text-sm font-bold text-blue-400 uppercase tracking-tighter">Auto-Combat</span>
+                <span class="text-sm font-bold text-blue-400 uppercase tracking-tighter">Auto-Shuffle</span>
                 <label class="relative inline-flex items-center cursor-pointer">
-                    <input type="checkbox" id="auto-attack-toggle" class="sr-only peer">
+                    <input type="checkbox" id="auto-shuffle-toggle" class="sr-only peer">
                     <div class="w-14 h-7 bg-gray-600 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[4px] after:left-[4px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-6 after:transition-all peer-checked:bg-blue-500"></div>
                 </label>
             </div>
@@ -189,7 +189,7 @@ const PLAYERS = [
 let canvas, ctx, width, height, tileSize;
 let tiles = [], projectiles = [], particles = [];
 let timeLeft = CONFIG.gameDuration, gameActive = false, frameCount = 0;
-let autoAttackActive = false, selectedTile = null;
+let autoShuffleActive = false, selectedTile = null;
 let isDragging = false, dragSource = null, dragCurrent = null;
 
 window.onload = () => {
@@ -207,7 +207,7 @@ window.onload = () => {
     window.addEventListener('touchend', handleInputEnd);
 
     document.getElementById('restart-btn').addEventListener('click', initGame);
-    document.getElementById('auto-attack-toggle').addEventListener('change', (e) => autoAttackActive = e.target.checked);
+    document.getElementById('auto-shuffle-toggle').addEventListener('change', (e) => autoShuffleActive = e.target.checked);
     document.getElementById('call-reserve-tile').addEventListener('click', deployReservesOnTile);
     document.getElementById('call-reserve-spread').addEventListener('click', deployReservesSpread);
     
@@ -399,7 +399,7 @@ function loop() {
     }
 
     if (frameCount % Math.floor(CONFIG.aiInterval / currentSettings.timeScale) === 0) runAI();
-    if (frameCount % Math.floor(CONFIG.humanAutoInterval / currentSettings.timeScale) === 0) runHumanAuto();
+    if (frameCount % Math.floor(CONFIG.humanAutoInterval / currentSettings.timeScale) === 0) runHumanShuffle();
 
     projectiles = projectiles.filter(p => p.update());
     particles = particles.filter(p => p.update());
@@ -457,23 +457,35 @@ function runAI() {
     });
 }
 
-function runHumanAuto() {
-    if (!autoAttackActive) return;
+function runHumanShuffle() {
+    if (!autoShuffleActive) return;
+    // Iterate through all tiles, finding human-owned ones
     tiles.forEach(row => row.forEach(s => {
-        if (s.owner === 1 && s.troops > currentSettings.humanMax * 0.6) {
-            const targets = getNeighbors(s).filter(n => n.owner !== 1);
-            if (targets.length) {
-                targets.sort((a, b) => (b.owner !== 0 ? 1 : 0) - (a.owner !== 0 ? 1 : 0) || a.troops - b.troops);
-                sendTroops(s, targets[0]);
+        if (s.owner === 1 && s.troops > 5) {
+            // Find adjacent friendly tiles
+            const friendlyTargets = getNeighbors(s).filter(n => n.owner === 1);
+            if (friendlyTargets.length > 0) {
+                // Sort to find the neighbor with the least troops
+                friendlyTargets.sort((a, b) => a.troops - b.troops);
+                const weakest = friendlyTargets[0];
+                
+                // If there's a significant disparity, send troops to balance them
+                if (s.troops > weakest.troops + 10) {
+                    const balanceAmount = Math.floor((s.troops - weakest.troops) / 2);
+                    if (balanceAmount >= 1) {
+                        sendTroops(s, weakest, balanceAmount);
+                    }
+                }
             }
         }
     }));
 }
 
-function sendTroops(f, t) {
-    const amt = Math.floor(f.troops * 0.5);
+function sendTroops(f, t, customAmount = null) {
+    const amt = customAmount !== null ? customAmount : Math.floor(f.troops * 0.5);
     if (amt < 1) return;
-    f.troops -= amt; projectiles.push(new Projectile(f, t, amt, f.owner));
+    f.troops -= amt; 
+    projectiles.push(new Projectile(f, t, amt, f.owner));
 }
 
 function getTileAt(e) {
