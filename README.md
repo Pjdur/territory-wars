@@ -8,7 +8,7 @@ A fast-paced, real-time strategy game built with pure HTML5 Canvas and JavaScrip
 Capture: Drag from one of your tiles to an adjacent neutral or enemy tile to send 50% of your troops.
 - Production: Tiles automatically generate troops over time up to a maximum capacity.
 - Reserves: You accumulate "Reserve Funds" over time. Use them to instantly boost a single tile or mass-deploy across your entire empire.
-- Auto-Combat: Toggle Auto-Combat mode to allow your frontline tiles to automatically expand into weak territory.
+- Auto-Shuffle: Toggle Auto-Shuffle mode to allow your tiles to automatically distribute troops to weak areas.
 
 ## Key Features
 
